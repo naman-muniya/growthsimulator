@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GDP Growth Simulator</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root{
+      --bg:#0b1220; --card:#121a2b; --muted:#a9b4c2; --text:#e9eef5; --accent:#4f8cff; --accent-2:#7bd389;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif; background:var(--bg); color:var(--text)}
+    header{padding:20px; text-align:center; background:linear-gradient(180deg, rgba(79,140,255,.2), transparent)}
+    h1{margin:0; font-size:clamp(1.2rem, 2.5vw, 1.8rem)}
+    .container{max-width:1100px; margin:24px auto; padding:0 16px}
+    .tabs{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px}
+    .tab-btn{cursor:pointer; border:none; padding:10px 14px; border-radius:12px; background:#0f172a; color:var(--muted); box-shadow:0 0 0 1px #1e293b inset}
+    .tab-btn.active{background:var(--accent); color:white; box-shadow:none}
+
+    .card{background:var(--card); border-radius:16px; padding:16px; box-shadow:0 1px 0 1px rgba(255,255,255,0.03) inset, 0 8px 24px rgba(0,0,0,.25)}
+    .grid{display:grid; gap:12px}
+    @media(min-width:900px){ .grid-cols-2{grid-template-columns: 1.1fr 1.4fr} }
+
+    label{font-size:.9rem; color:var(--muted)}
+    input[type="number"], input[type="text"], select{width:100%; padding:10px 12px; background:#0f172a; color:var(--text); border:1px solid #223048; border-radius:12px}
+    .row{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+    .actions{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+    .btn{background:var(--accent); color:#fff; border:none; padding:10px 14px; border-radius:12px; cursor:pointer}
+    .btn.secondary{background:#1f2a44}
+    .btn.green{background:var(--accent-2); color:#0b2a11}
+    canvas{width:100%; height:420px}
+    .hidden{display:none}
+    table{width:100%; border-collapse:collapse; border-spacing:0; font-size:.95rem}
+    th,td{padding:8px 10px; border-bottom:1px solid #223048; text-align:right}
+    th:first-child, td:first-child{text-align:left}
+    .muted{color:var(--muted)}
+    .switch{display:flex; align-items:center; gap:8px}
+    .pill{display:inline-block; padding:4px 8px; border-radius:999px; background:#0f172a; color:var(--muted); font-size:.8rem}
+    footer{color:var(--muted); text-align:center; padding:20px}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>GDP Growth Simulator • Nominal vs Real • Scenarios • Target • Global Share</h1>
+    <div class="muted">Your go-to app for GDP calculations</div>
+  </header>
+
+  <div class="container">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="projection">Projection</button>
+      <button class="tab-btn" data-tab="table">Table</button>
+      <button class="tab-btn" data-tab="target">Target Calculator</button>
+      <button class="tab-btn" data-tab="share">Global GDP Share</button>
+    </div>
+
+    <!-- TAB: PROJECTION -->
+    <section id="projection" class="card tab">
+      <div class="grid grid-cols-2">
+        <div class="grid">
+          <div>
+            <label>Current GDP (in chosen units, e.g., trillion)</label>
+            <input id="p_gdp0" type="number" step="0.01" value="3" />
+          </div>
+          <div>
+            <label>Growth rate(s) % (comma-separated, e.g., 4,5,6.5)</label>
+            <input id="p_rates" type="text" value="4,5,6.5" />
+          </div>
+          <div class="row">
+            <div>
+              <label>Years to project</label>
+              <input id="p_years" type="number" value="30" />
+            </div>
+            <div>
+              <label>Inflation % (optional)</label>
+              <input id="p_infl" type="number" step="0.1" value="" placeholder="e.g., 4" />
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn" id="p_generate">Generate Graph</button>
+            <button class="btn secondary" id="p_export">Export PNG</button>
+            <label class="switch"><input id="p_show_real" type="checkbox" checked /> Show Real GDP (inflation-adjusted)</label>
+            <span class="pill" id="p_units">Units: arbitrary</span>
+          </div>
+          <div class="muted">Formula: GDP<sub>t</sub> = GDP<sub>0</sub> · (1 + r)<sup>t</sup>; Real uses deflator (1 + π)<sup>t</sup>.</div>
+        </div>
+        <div>
+          <canvas id="p_chart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: TABLE -->
+    <section id="table" class="card tab hidden">
+      <div class="actions" style="margin-bottom:8px">
+        <button class="btn" id="t_build">Build Table from Projection</button>
+        <button class="btn secondary" id="t_csv">Download CSV</button>
+        <span class="pill">Tip: First generate a projection → then build table.</span>
+      </div>
+      <div class="muted" id="t_meta"></div>
+      <div style="overflow:auto; margin-top:8px">
+        <table id="t_table"></table>
+      </div>
+    </section>
+
+    <!-- TAB: TARGET -->
+    <section id="target" class="card tab hidden">
+      <div class="grid grid-cols-2">
+        <div class="grid">
+          <div>
+            <label>Current GDP</label>
+            <input id="tg_gdp0" type="number" step="0.01" value="3" />
+          </div>
+          <div class="row">
+            <div>
+              <label>Target GDP</label>
+              <input id="tg_target" type="number" step="0.01" value="10" />
+            </div>
+            <div>
+              <label>Growth rate %</label>
+              <input id="tg_rate" type="number" step="0.1" value="6" />
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn green" id="tg_calc">Calculate Years</button>
+            <button class="btn secondary" id="tg_export">Export PNG</button>
+          </div>
+          <div id="tg_result" class="muted"></div>
+        </div>
+        <div>
+          <canvas id="tg_chart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: SHARE -->
+    <section id="share" class="card tab hidden">
+      <div class="grid grid-cols-2">
+        <div class="grid">
+          <div class="row">
+            <div>
+              <label>Local GDP (current)</label>
+              <input id="s_local0" type="number" step="0.01" value="3" />
+            </div>
+            <div>
+              <label>Local growth %</label>
+              <input id="s_local_r" type="number" step="0.1" value="6" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>Global GDP (current)</label>
+              <input id="s_global0" type="number" step="0.01" value="100" />
+            </div>
+            <div>
+              <label>Global growth %</label>
+              <input id="s_global_r" type="number" step="0.1" value="3" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>Years</label>
+              <input id="s_years" type="number" value="30" />
+            </div>
+            <div style="display:flex; align-items:end">
+              <button class="btn" id="s_generate" style="width:100%">Generate Share Chart</button>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn secondary" id="s_export">Export PNG</button>
+          </div>
+          <div class="muted">Share % = Local / Global × 100</div>
+        </div>
+        <div>
+          <canvas id="s_chart"></canvas>
+        </div>
+      </div>
+
+      <div style="margin-top:12px; overflow:auto">
+        <table id="s_table"></table>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    Built with Chart.js. No tracking, no servers. © 2025
+  </footer>
+
+<script>
+  // ---------- Utilities ----------
+  const $ = (id) => document.getElementById(id);
+  const fmt = (x, digits=2) => Number(x).toFixed(digits);
+
+  function parseRates(str){
+    if(!str) return [];
+    return str.split(',').map(s => s.trim()).filter(Boolean).map(Number).filter(v => !isNaN(v));
+  }
+
+  function projectSeries(gdp0, rate, years){
+    // returns array length years+1, t=0..years
+    const r = rate/100;
+    const out = [];
+    for(let t=0;t<=years;t++){
+      out.push(gdp0 * Math.pow(1+r, t));
+    }
+    return out;
+  }
+
+  function applyInflation(series, infl){
+    if(!infl && infl!==0) return null; // no inflation provided
+    const p = infl/100;
+    return series.map((v,t)=> v/Math.pow(1+p,t));
+  }
+
+  function yearsLabels(n){
+    const arr=[]; for(let t=0;t<=n;t++) arr.push(t); return arr;
+  }
+
+  function lineColor(i){
+    // deterministic palette without specifying exact colors beyond index mapping (Chart.js default handles)
+    // We'll rely on Chart.js default color scheme when color omitted.
+    return undefined;
+  }
+
+  function exportPNG(chart, name){
+    const a=document.createElement('a');
+    a.href = chart.toBase64Image();
+    a.download = name + '.png';
+    a.click();
+  }
+
+  function buildCSV(rows){
+    return rows.map(r=> r.map(cell => {
+      const s = String(cell);
+      if(s.includes(',') || s.includes('"')) return '"'+s.replace(/"/g,'""')+'"';
+      return s;
+    }).join(',')).join('\n');
+  }
+
+  // ---------- Tabs ----------
+  const tabButtons = document.querySelectorAll('.tab-btn');
+  tabButtons.forEach(btn=> btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(s=> s.classList.add('hidden'));
+    tabButtons.forEach(b=> b.classList.remove('active'));
+    document.getElementById(btn.dataset.tab).classList.remove('hidden');
+    btn.classList.add('active');
+  }));
+
+  // ---------- Projection Tab ----------
+  let pChart = null;
+  let lastProjection = null; // store for Table tab
+
+  function generateProjection(){
+    const gdp0 = Number($("p_gdp0").value);
+    const rates = parseRates($("p_rates").value);
+    const years = Math.max(0, parseInt($("p_years").value||0));
+    const infl = $("p_infl").value !== '' ? Number($("p_infl").value) : null;
+    const showReal = $("p_show_real").checked;
+
+    if(!gdp0 || !rates.length || isNaN(years)){
+      alert('Please enter GDP, at least one growth rate, and years.');
+      return;
+    }
+
+    const labels = yearsLabels(years);
+    const datasets = [];
+    const meta = {labels, scenarios:[], inflation: infl, showReal, gdp0};
+
+    rates.forEach((r,i)=>{
+      const nominal = projectSeries(gdp0, r, years);
+      datasets.push({
+        label: `Nominal ${fmt(r,2)}%`, data: nominal.map(v=> fmt(v,2)), fill:false, tension:0.15
+      });
+      const real = infl!=null ? applyInflation(nominal, infl) : null;
+      meta.scenarios.push({rate:r, nominal, real});
+      if(showReal && real){
+        datasets.push({ label: `Real ${fmt(r,2)}% (π=${fmt(infl??0,2)}%)`, data: real.map(v=> fmt(v,2)), borderDash:[6,6], fill:false, tension:0.15 });
+      }
+    });
+
+    const ctx = $("p_chart");
+    if(pChart) pChart.destroy();
+    pChart = new Chart(ctx, {
+      type:'line',
+      data:{ labels, datasets },
+      options:{
+        responsive:true,
+        interaction:{ mode:'nearest', intersect:false },
+        plugins:{
+          legend:{ position:'top' },
+          tooltip:{ callbacks:{ label: (c)=> `${c.dataset.label}: ${fmt(c.parsed.y)}` } }
+        },
+        scales:{
+          x:{ title:{display:true, text:'Years from now'} },
+          y:{ title:{display:true, text:'GDP (units)'}, beginAtZero:true }
+        }
+      }
+    });
+
+    lastProjection = meta; // save for table
+    $("p_units").textContent = 'Units: same as input';
+  }
+
+  $("p_generate").addEventListener('click', generateProjection);
+  $("p_export").addEventListener('click', ()=>{ if(pChart) exportPNG(pChart, 'gdp_projection'); });
+
+  // ---------- Table Tab ----------
+  function buildTable(){
+    if(!lastProjection){ alert('Please build a projection first.'); return; }
+    const {labels, scenarios, inflation, showReal} = lastProjection;
+
+    // Build header
+    const table = $("t_table");
+    table.innerHTML = '';
+    const thead = document.createElement('thead');
+    const h1 = document.createElement('tr');
+    h1.innerHTML = '<th>Year</th>' + scenarios.map(s=> `<th>Nominal ${fmt(s.rate)}%</th>`).join('') + ( (inflation!=null && showReal) ? scenarios.map(s=> `<th>Real ${fmt(s.rate)}%</th>`).join('') : '' );
+    thead.appendChild(h1);
+
+    const tbody = document.createElement('tbody');
+    labels.forEach((t,idx)=>{
+      const tr = document.createElement('tr');
+      let html = `<td>${t}</td>`;
+      scenarios.forEach(s=> html += `<td>${fmt(s.nominal[idx])}</td>`);
+      if(inflation!=null && showReal){
+        scenarios.forEach(s=> html += `<td>${fmt((s.real??[])[idx])}</td>`);
+      }
+      tr.innerHTML = html; tbody.appendChild(tr);
+    });
+
+    table.appendChild(thead); table.appendChild(tbody);
+
+    $("t_meta").textContent = `Rows: ${labels.length}, Scenarios: ${scenarios.length}${inflation!=null?`, Inflation: ${fmt(inflation)}%`:''}`;
+  }
+
+  function downloadTableCSV(){
+    if(!lastProjection){ alert('Please build a projection first.'); return; }
+    const {labels, scenarios, inflation, showReal} = lastProjection;
+    const header = ['Year', ...scenarios.map(s=>`Nominal ${fmt(s.rate)}%`), ...((inflation!=null && showReal)? scenarios.map(s=>`Real ${fmt(s.rate)}%`): [])];
+    const rows = [header];
+    labels.forEach((t,idx)=>{
+      const row = [t, ...scenarios.map(s=> fmt(s.nominal[idx]))];
+      if(inflation!=null && showReal) scenarios.forEach(s=> row.push(fmt((s.real??[])[idx])));
+      rows.push(row);
+    });
+    const csv = buildCSV(rows);
+    const blob = new Blob([csv], {type:'text/csv'});
+    const url = URL.createObjectURL(blob);
+    const a=document.createElement('a'); a.href=url; a.download='gdp_projection.csv'; a.click(); URL.revokeObjectURL(url);
+  }
+
+  $("t_build").addEventListener('click', buildTable);
+  $("t_csv").addEventListener('click', downloadTableCSV);
+
+  // ---------- Target Tab ----------
+  let tgChart = null;
+  function calcTarget(){
+    const g0 = Number($("tg_gdp0").value);
+    const target = Number($("tg_target").value);
+    const r = Number($("tg_rate").value)/100;
+    if(!g0 || !target || !r){ alert('Please enter current GDP, target GDP, and a positive growth rate.'); return; }
+    if(target <= g0){ $("tg_result").textContent = 'Target is not above current GDP.'; if(tgChart){tgChart.destroy(); tgChart=null;} return; }
+
+    const yearsExact = Math.log(target/g0) / Math.log(1+r);
+    const years = Math.ceil(yearsExact);
+    $("tg_result").textContent = `Approx. years needed: ${fmt(yearsExact, 2)} (round up → ${years}).`;
+
+    const labels = yearsLabels(years);
+    const series = [];
+    for(let t=0;t<=years;t++) series.push(g0 * Math.pow(1+r,t));
+
+    const ctx=$("tg_chart"); if(tgChart) tgChart.destroy();
+    tgChart = new Chart(ctx, {
+      type:'line',
+      data:{ labels, datasets:[{ label:`Growth path @ ${fmt(r*100,2)}%`, data: series.map(v=> fmt(v,2)), tension:0.15, fill:false }]},
+      options:{ responsive:true, scales:{ x:{title:{display:true, text:'Years'}}, y:{title:{display:true, text:'GDP (units)'}, beginAtZero:true }}}
+    });
+  }
+  $("tg_calc").addEventListener('click', calcTarget);
+  $("tg_export").addEventListener('click', ()=>{ if(tgChart) exportPNG(tgChart, 'gdp_target_path'); });
+
+  // ---------- Global Share Tab ----------
+  let sChart = null;
+  function generateShare(){
+    const local0 = Number($("s_local0").value);
+    const lr = Number($("s_local_r").value);
+    const global0 = Number($("s_global0").value);
+    const gr = Number($("s_global_r").value);
+    const years = Math.max(0, parseInt($("s_years").value||0));
+    if(!local0 || !global0 || isNaN(years)) { alert('Please enter local/global GDPs and years.'); return; }
+
+    const labels = yearsLabels(years);
+    const local = projectSeries(local0, lr, years);
+    const global = projectSeries(global0, gr, years);
+    const share = local.map((v,i)=> 100 * v / global[i]);
+
+    const ctx=$("s_chart"); if(sChart) sChart.destroy();
+    sChart = new Chart(ctx, {
+      type:'line',
+      data:{ labels, datasets:[
+        { label:'Share % (Local / Global)', data: share.map(v=> fmt(v,2)), tension:0.15, fill:false },
+        { label:'Local GDP', data: local.map(v=> fmt(v,2)), tension:0.15, yAxisID:'y1' },
+        { label:'Global GDP', data: global.map(v=> fmt(v,2)), tension:0.15, yAxisID:'y1' }
+      ]},
+      options:{
+        responsive:true,
+        scales:{
+          x:{ title:{display:true, text:'Years'} },
+          y:{ title:{display:true, text:'Share %'}, beginAtZero:true },
+          y1:{ position:'right', title:{display:true, text:'GDP (units)'}, beginAtZero:true, grid:{drawOnChartArea:false} }
+        }
+      }
+    });
+
+    // Build table
+    const tbl = $("s_table"); tbl.innerHTML='';
+    const thead = document.createElement('thead');
+    thead.innerHTML = '<tr><th>Year</th><th>Local GDP</th><th>Global GDP</th><th>Share %</th></tr>';
+    const tbody = document.createElement('tbody');
+    labels.forEach((t,i)=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${t}</td><td>${fmt(local[i])}</td><td>${fmt(global[i])}</td><td>${fmt(share[i])}</td>`;
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(thead); tbl.appendChild(tbody);
+  }
+
+  $("s_generate").addEventListener('click', generateShare);
+  $("s_export").addEventListener('click', ()=>{ if(sChart) exportPNG(sChart, 'gdp_share'); });
+
+  // Initialize with a default projection
+  generateProjection();
+</script>
+</body>
+</html>
